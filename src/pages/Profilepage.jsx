@@ -1,624 +1,661 @@
-import { useState, useCallback } from "react";
+import { useState, useEffect } from "react";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  User,
-  Mail,
-  Wallet,
-  Shield,
-  Edit3,
-  Check,
-  Camera,
-  MapPin,
-  Globe,
-  Palette,
-  Plus,
-  X,
-  ArrowRight,
-  TrendingUp,
-  CreditCard,
-  Banknote,
-  CheckCircle2,
-  ImagePlus,
-} from "lucide-react";
+import { Eye, EyeOff, ArrowRight, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { useNavigate, Link } from "react-router-dom";
+import { supabase } from "../lib/supabase";
 import {
   pageTransition,
   staggerContainer,
   staggerItem,
 } from "../animations/variants";
 
-function fmt(n) {
-  if (n >= 1_000_000) return `₦${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `₦${(n / 1_000).toFixed(1)}K`;
-  return `₦${(n || 0).toLocaleString()}`;
-}
+// ── Demo accounts panel (tiny dot trigger) ────────────────────
+const DEMO_ACCOUNTS = [
+  {
+    name: "Amara Diallo",
+    role: "Collector",
+    email: "amara@ambassador.art",
+    pw: "amara123",
+  },
+  {
+    name: "Chidi Okonkwo",
+    role: "Artist",
+    email: "chidi@ambassador.art",
+    pw: "chidi123",
+  },
+  {
+    name: "Fatima Koné",
+    role: "Collector",
+    email: "fatima@ambassador.art",
+    pw: "fatima123",
+  },
+  {
+    name: "Kwame Asante",
+    role: "Artist",
+    email: "kwame@ambassador.art",
+    pw: "kwame123",
+  },
+];
 
-// ─── Field — defined OUTSIDE the page component so it never remounts ──────────
-function Field({
-  label,
-  icon: Icon,
-  value,
-  onChange,
-  placeholder,
-  type = "text",
-  editing,
-}) {
+function DemoPanel({ onFill }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div>
-      <label className="text-[10px] font-semibold uppercase tracking-widest text-ink/40 flex items-center gap-1.5 mb-1.5">
-        {Icon && <Icon size={10} />}
-        {label}
-      </label>
-      {editing ? (
-        <input
-          type={type}
-          value={value}
-          onChange={onChange}
-          placeholder={placeholder}
-          className="w-full border border-ink/12 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all bg-white"
-        />
-      ) : (
-        <p
-          className={`text-sm ${value ? "text-ink font-medium" : "text-ink/30 italic"}`}
-        >
-          {value || `No ${label.toLowerCase()} set`}
-        </p>
-      )}
+    <div className="mt-4 flex justify-end relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        title="Demo accounts"
+        className="w-2 h-2 rounded-full bg-ink/10 hover:bg-cobalt-300 transition-colors"
+      />
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.95 }}
+            className="absolute right-0 top-6 w-64 bg-white border border-cobalt-100 rounded-2xl shadow-xl z-20 p-3"
+          >
+            <p className="text-[9px] font-bold uppercase tracking-widest text-cobalt-500 px-1 mb-2">
+              Demo — click to fill
+            </p>
+            <div className="space-y-1">
+              {DEMO_ACCOUNTS.map((u) => (
+                <button
+                  key={u.email}
+                  type="button"
+                  onClick={() => {
+                    onFill(u.email, u.pw);
+                    setOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-cobalt-50 transition-all flex items-center gap-3"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-cobalt-100 flex items-center justify-center text-[10px] font-bold text-cobalt-600 shrink-0">
+                    {u.name.charAt(0)}
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-ink">{u.name}</p>
+                    <p className="text-[9px] text-ink/40">
+                      {u.role} · {u.pw}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-// ─── Deposit Modal ────────────────────────────────────────────────────────────
-const PRESETS = [500000, 1000000, 2500000, 5000000];
-const METHODS = [
-  { id: "card", label: "Debit / Credit Card", icon: CreditCard },
-  { id: "bank", label: "Bank Transfer", icon: Banknote },
-  { id: "ussd", label: "USSD (*737#)", icon: TrendingUp },
+// ── Slideshow right panel ─────────────────────────────────────
+const SLIDES = [
+  {
+    src: "https://images.unsplash.com/photo-1620510625142-b45ba7b1b7b7?w=900&h=1100&fit=crop",
+    quote: "Africa's heritage belongs to those who cherish it.",
+  },
+  {
+    src: "https://images.unsplash.com/photo-1567225557594-88d73e55f2cb?w=900&h=1100&fit=crop",
+    quote: "Every piece carries a story. Be the one who preserves it.",
+  },
+  {
+    src: "https://images.unsplash.com/photo-1578301978693-85fa9c0320b9?w=900&h=1100&fit=crop",
+    quote: "Art is the mirror of a civilization's soul.",
+  },
+  {
+    src: "https://images.unsplash.com/photo-1547826039-bfc35e0f1ea8?w=900&h=1100&fit=crop",
+    quote: "Own a piece of the continent's creative renaissance.",
+  },
+  {
+    src: "https://images.unsplash.com/photo-1582555172866-f73bb12a2ab3?w=900&h=1100&fit=crop",
+    quote: "Where culture meets commerce, legacy is born.",
+  },
 ];
 
-function DepositModal({ onClose }) {
-  const { deposit } = useAuth();
-  const [amount, setAmount] = useState("");
-  const [method, setMethod] = useState("card");
-  const [step, setStep] = useState(1);
-  const [busy, setBusy] = useState(false);
+function SlideshowPanel() {
+  const [idx, setIdx] = useState(0);
 
-  const raw = parseInt(amount.replace(/[^0-9]/g, ""), 10) || 0;
+  useEffect(() => {
+    const t = setInterval(() => setIdx((i) => (i + 1) % SLIDES.length), 4500);
+    return () => clearInterval(t);
+  }, []);
 
-  const pick = (v) => setAmount(v.toLocaleString());
-
-  const handleInput = (e) => {
-    const digits = e.target.value.replace(/[^0-9]/g, "");
-    setAmount(digits ? parseInt(digits, 10).toLocaleString() : "");
-  };
-
-  const confirm = () => {
-    if (raw < 100) return;
-    setBusy(true);
-    setTimeout(() => {
-      deposit(raw);
-      setStep(3);
-      setBusy(false);
-    }, 1800);
-  };
-
+  const slide = SLIDES[idx];
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center px-4"
-      onClick={onClose}
-    >
-      <div className="absolute inset-0 bg-ink/50 backdrop-blur-sm" />
-      <motion.div
-        initial={{ opacity: 0, y: 28, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 28, scale: 0.95 }}
-        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        className="relative bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="bg-gradient-to-br from-cobalt-700 to-cobalt-500 px-6 py-5 flex items-center justify-between">
-          <div>
-            <p className="text-white/60 text-[10px] font-semibold uppercase tracking-widest">
-              Ambassador Wallet
-            </p>
-            <p className="text-white font-display text-xl mt-0.5">
-              {step === 3 ? "Deposit Successful!" : "Fund Your Wallet"}
-            </p>
-          </div>
+    <div className="hidden md:block relative overflow-hidden bg-ink">
+      <AnimatePresence mode="wait">
+        <motion.img
+          key={idx}
+          src={slide.src}
+          alt=""
+          initial={{ opacity: 0, scale: 1.05 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 1.02 }}
+          transition={{ duration: 0.7, ease: "easeInOut" }}
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+      </AnimatePresence>
+      <div className="absolute inset-0 bg-gradient-to-br from-cobalt-900/75 via-ink/40 to-ink/80" />
+      <div className="absolute top-6 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-10">
+        {SLIDES.map((_, i) => (
           <button
-            onClick={onClose}
-            className="w-8 h-8 bg-white/20 hover:bg-white/30 rounded-full flex items-center justify-center"
+            key={i}
+            onClick={() => setIdx(i)}
+            className={`rounded-full transition-all duration-300 ${i === idx ? "w-5 h-1.5 bg-white" : "w-1.5 h-1.5 bg-white/30 hover:bg-white/60"}`}
+          />
+        ))}
+      </div>
+      <div className="absolute inset-0 flex flex-col items-start justify-end p-14 z-10">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={idx}
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.5, delay: 0.25 }}
           >
-            <X size={14} className="text-white" />
-          </button>
+            <p className="font-display text-3xl text-white leading-tight mb-3 max-w-sm italic">
+              "{slide.quote}"
+            </p>
+            <p className="text-white/40 text-sm">
+              — Ambassador founding principle
+            </p>
+          </motion.div>
+        </AnimatePresence>
+        <div className="flex items-center gap-2 mt-8">
+          <ShieldCheck size={14} className="text-cobalt-400" />
+          <p className="text-white/50 text-xs">
+            3,400+ authenticated works from 47 countries
+          </p>
         </div>
-
-        <div className="p-6">
-          {step === 3 ? (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="text-center py-4"
-            >
-              <div className="w-16 h-16 bg-cobalt-50 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                <CheckCircle2 size={32} className="text-cobalt-600" />
-              </div>
-              <p className="font-display text-2xl text-ink mb-1">{fmt(raw)}</p>
-              <p className="text-sm text-ink/50 mb-6">
-                Added to your wallet successfully
-              </p>
-              <button
-                onClick={onClose}
-                className="w-full bg-cobalt-600 hover:bg-cobalt-700 text-white font-semibold py-3.5 rounded-xl text-sm transition-all"
-              >
-                Done
-              </button>
-            </motion.div>
-          ) : (
-            <>
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-ink/40 mb-3">
-                Select or enter amount
-              </p>
-              <div className="grid grid-cols-2 gap-2 mb-3">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p}
-                    onClick={() => pick(p)}
-                    className={`py-2.5 rounded-xl border text-sm font-semibold transition-all ${
-                      raw === p
-                        ? "border-cobalt-600 bg-cobalt-50 text-cobalt-700"
-                        : "border-ink/10 text-ink/60 hover:border-cobalt-300"
-                    }`}
-                  >
-                    {fmt(p)}
-                  </button>
-                ))}
-              </div>
-              <div className="relative mb-5">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-ink/40">
-                  ₦
-                </span>
-                <input
-                  value={amount}
-                  onChange={handleInput}
-                  placeholder="Custom amount"
-                  className="w-full border border-ink/12 rounded-xl pl-8 pr-4 py-3 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all"
-                />
-              </div>
-
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-ink/40 mb-3">
-                Payment method
-              </p>
-              <div className="space-y-2 mb-6">
-                {METHODS.map(({ id, label, icon: Icon }) => (
-                  <button
-                    key={id}
-                    onClick={() => setMethod(id)}
-                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl border text-sm transition-all ${
-                      method === id
-                        ? "border-cobalt-600 bg-cobalt-50"
-                        : "border-ink/10 hover:border-cobalt-200"
-                    }`}
-                  >
-                    <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center ${method === id ? "bg-cobalt-600 text-white" : "bg-ink/5 text-ink/40"}`}
-                    >
-                      <Icon size={15} />
-                    </div>
-                    <span
-                      className={
-                        method === id
-                          ? "font-semibold text-cobalt-700"
-                          : "text-ink/60"
-                      }
-                    >
-                      {label}
-                    </span>
-                    {method === id && (
-                      <Check size={14} className="ml-auto text-cobalt-600" />
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                onClick={confirm}
-                disabled={raw < 100 || busy}
-                className="w-full flex items-center justify-center gap-2 bg-cobalt-600 hover:bg-cobalt-700 disabled:opacity-40 text-white font-bold py-4 rounded-xl text-sm transition-all shadow-lg shadow-cobalt-600/25"
-              >
-                {busy ? (
-                  <span className="flex items-center gap-2">
-                    <svg
-                      className="animate-spin w-4 h-4"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                    >
-                      <circle
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeOpacity="0.3"
-                      />
-                      <path
-                        d="M12 2a10 10 0 0 1 10 10"
-                        stroke="currentColor"
-                        strokeWidth="3"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                    Processing…
-                  </span>
-                ) : (
-                  <>
-                    <ArrowRight size={15} /> Deposit{" "}
-                    {raw >= 100 ? fmt(raw) : ""}
-                  </>
-                )}
-              </button>
-            </>
-          )}
-        </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }
 
-// ─── Profile Page ─────────────────────────────────────────────────────────────
-export default function ProfilePage() {
-  const { user, updateUser, logout } = useAuth();
+// ── Layout wrapper ────────────────────────────────────────────
+function AuthLayout({ children }) {
+  return (
+    <div className="min-h-screen grid md:grid-cols-2">
+      <div
+        className="flex flex-col justify-center px-8 md:px-16 py-20"
+        style={{
+          background:
+            "linear-gradient(145deg, #ffffff 0%, #eff6ff 45%, #dbeafe 100%)",
+        }}
+      >
+        <Link to="/" className="flex items-center gap-2.5 mb-14">
+          <div className="w-9 h-9 bg-cobalt-600 rounded-xl flex items-center justify-center shadow-lg shadow-cobalt-600/30">
+            <span className="font-display text-white text-sm font-semibold">
+              Aм
+            </span>
+          </div>
+          <span className="font-display text-xl text-ink">Ambassador</span>
+        </Link>
+        {children}
+      </div>
+      <SlideshowPanel />
+    </div>
+  );
+}
+
+// ── Google sign-in button ─────────────────────────────────────
+function GoogleButton({ label }) {
+  const handleGoogle = async () => {
+    await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
+    });
+  };
+  return (
+    <button
+      type="button"
+      onClick={handleGoogle}
+      className="w-full border border-ink/10 rounded-xl py-3.5 flex items-center justify-center gap-3 text-sm font-medium hover:bg-white/80 hover:border-cobalt-200 transition-all"
+    >
+      <svg width="18" height="18" viewBox="0 0 18 18">
+        <path
+          d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.716v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"
+          fill="#4285F4"
+        />
+        <path
+          d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"
+          fill="#34A853"
+        />
+        <path
+          d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"
+          fill="#FBBC05"
+        />
+        <path
+          d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"
+          fill="#EA4335"
+        />
+      </svg>
+      {label}
+    </button>
+  );
+}
+
+// ── Divider ───────────────────────────────────────────────────
+function Divider() {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex-1 h-px bg-ink/8" />
+      <span className="text-xs text-ink/30">or</span>
+      <div className="flex-1 h-px bg-ink/8" />
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOGIN PAGE
+// ═══════════════════════════════════════════════════════════════
+export function LoginPage() {
+  const [showPw, setShowPw] = useState(false);
+  const [form, setForm] = useState({ email: "", password: "" });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.state?.from?.pathname || "/";
 
-  // Editing state — all in one flat object, NOT derived on every render
-  const [editing, setEditing] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [depositOpen, setDeposit] = useState(false);
-  const [coverImg, setCover] = useState(null); // data URL for cover preview
-
-  // Form state lives here, updated only on startEdit
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [bio, setBio] = useState("");
-  const [location, setLocation] = useState("");
-  const [website, setWebsite] = useState("");
-  const [speciality, setSpeciality] = useState("");
-
-  if (!user) {
-    navigate("/login");
-    return null;
-  }
-
-  const isArtist = user.role === "artist";
-
-  const startEdit = () => {
-    setName(user.name || "");
-    setEmail(user.email || "");
-    setBio(user.bio || "");
-    setLocation(user.location || "");
-    setWebsite(user.website || "");
-    setSpeciality(user.speciality || "");
-    setEditing(true);
-  };
-
-  const cancelEdit = () => setEditing(false);
-
-  const handleSave = () => {
-    updateUser({ name, email, bio, location, website, speciality });
-    setEditing(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
-  };
-
-  // Cover photo — reads file as data URL and stores in state (preview only)
-  const handleCover = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setCover(ev.target.result);
-    reader.readAsDataURL(file);
-  };
-
-  // Avatar photo
-  const handleAvatar = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => updateUser({ avatar: ev.target.result });
-    reader.readAsDataURL(file);
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+    const ok = await login(form.email, form.password);
+    if (ok) {
+      navigate(from, { replace: true });
+    } else {
+      setError("Invalid email or password. Please try again.");
+      setLoading(false);
+    }
   };
 
   return (
-    <motion.div
-      {...pageTransition}
-      className="min-h-screen bg-gray-50 pt-24 pb-20"
-    >
-      <div className="max-w-3xl mx-auto px-5 md:px-8">
-        {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-xs text-ink/40 mb-7">
-          <Link to="/" className="hover:text-cobalt-600 transition-colors">
-            Home
-          </Link>
-          <span>/</span>
-          <span className="text-ink/70">My Profile</span>
-        </div>
-
-        {/* ── Identity Card ─────────────────────────────────────────── */}
+    <motion.div {...pageTransition}>
+      <AuthLayout>
         <motion.div
           variants={staggerContainer}
           initial="initial"
           animate="animate"
-          className="bg-white rounded-3xl border border-black/6 shadow-sm overflow-hidden mb-4"
+          className="max-w-sm w-full"
         >
-          {/* Cover banner */}
-          <div className="relative h-40 overflow-hidden group">
-            {coverImg ? (
-              <img
-                src={coverImg}
-                alt="Cover"
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div
-                className="w-full h-full bg-gradient-to-br from-cobalt-800 via-cobalt-600 to-blue-400"
-                style={{
-                  backgroundImage:
-                    "radial-gradient(circle at 15% 85%, rgba(255,255,255,0.08) 0%, transparent 50%), radial-gradient(circle at 85% 15%, rgba(255,255,255,0.12) 0%, transparent 40%)",
-                }}
-              />
-            )}
-            {/* Cover upload overlay */}
-            <label className="absolute inset-0 flex items-center justify-center bg-ink/0 group-hover:bg-ink/30 transition-all cursor-pointer">
-              <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 bg-white/90 text-ink text-xs font-semibold px-4 py-2 rounded-full shadow-lg">
-                <ImagePlus size={13} /> Change Cover Photo
-              </div>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={handleCover}
-              />
-            </label>
-            {isArtist && (
-              <div className="absolute top-4 right-4 bg-white/15 border border-white/25 backdrop-blur-sm rounded-full px-3 py-1 flex items-center gap-1.5">
-                <Palette size={11} className="text-white" />
-                <span className="text-white text-[10px] font-semibold uppercase tracking-wider">
-                  Artist
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="px-6 pb-6">
-            {/* Avatar + actions row */}
-            <div className="flex items-end justify-between -mt-14 mb-6">
-              <div className="relative group">
-                <img
-                  src={user.avatar}
-                  alt={user.name}
-                  className="w-24 h-24 rounded-2xl object-cover border-4 border-white shadow-xl"
-                />
-                <label className="absolute inset-0 rounded-2xl flex items-center justify-center bg-ink/0 group-hover:bg-ink/40 transition-all cursor-pointer">
-                  <Camera
-                    size={18}
-                    className="text-white opacity-0 group-hover:opacity-100 transition-opacity"
-                  />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleAvatar}
-                  />
-                </label>
-              </div>
-
-              <div className="flex items-center gap-2 pb-1">
-                {!editing ? (
-                  <button
-                    onClick={startEdit}
-                    className="flex items-center gap-1.5 px-4 py-2 border border-black/12 rounded-full text-sm text-ink/60 hover:border-cobalt-400 hover:text-cobalt-600 transition-all font-medium"
-                  >
-                    <Edit3 size={13} /> Edit Profile
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      onClick={cancelEdit}
-                      className="px-4 py-2 border border-black/12 rounded-full text-sm text-ink/50 hover:bg-gray-50 transition-all"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={handleSave}
-                      className="flex items-center gap-1.5 px-4 py-2 bg-cobalt-600 text-white rounded-full text-sm font-semibold hover:bg-cobalt-700 transition-all shadow-md shadow-cobalt-600/20"
-                    >
-                      <Check size={13} /> Save
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <AnimatePresence>
-              {saved && (
-                <motion.div
-                  initial={{ opacity: 0, y: -6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  className="mb-5 flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 px-4 py-3 rounded-xl"
-                >
-                  <CheckCircle2 size={15} className="text-green-500" /> Profile
-                  saved successfully
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            {/* Editable fields — each has its own stable setter, NO Field component inside render */}
-            <div className="grid md:grid-cols-2 gap-x-6 gap-y-5">
-              <Field
-                label="Full Name"
-                icon={User}
-                editing={editing}
-                value={editing ? name : user.name || ""}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Your name"
-              />
-              <Field
-                label="Email Address"
-                icon={Mail}
-                editing={editing}
-                value={editing ? email : user.email || ""}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="your@email.com"
-                type="email"
-              />
-              <Field
-                label="Location"
-                icon={MapPin}
-                editing={editing}
-                value={editing ? location : user.location || ""}
-                onChange={(e) => setLocation(e.target.value)}
-                placeholder="City, Country"
-              />
-              <Field
-                label="Website"
-                icon={Globe}
-                editing={editing}
-                value={editing ? website : user.website || ""}
-                onChange={(e) => setWebsite(e.target.value)}
-                placeholder="yoursite.com"
-              />
-              {isArtist && (
-                <div className="md:col-span-2">
-                  <Field
-                    label="Speciality"
-                    icon={Palette}
-                    editing={editing}
-                    value={editing ? speciality : user.speciality || ""}
-                    onChange={(e) => setSpeciality(e.target.value)}
-                    placeholder="e.g. Painting & Sculpture"
-                  />
-                </div>
-              )}
-              <div className="md:col-span-2">
-                <label className="text-[10px] font-semibold uppercase tracking-widest text-ink/40 block mb-1.5">
-                  Bio
-                </label>
-                {editing ? (
-                  <textarea
-                    rows={3}
-                    value={bio}
-                    onChange={(e) => setBio(e.target.value)}
-                    placeholder="Tell the world about yourself…"
-                    className="w-full border border-ink/12 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all resize-none bg-white"
-                  />
-                ) : (
-                  <p
-                    className={`text-sm leading-relaxed ${user.bio ? "text-ink/80" : "text-ink/30 italic"}`}
-                  >
-                    {user.bio || "No bio yet — click Edit Profile to add one."}
-                  </p>
-                )}
-              </div>
-            </div>
-          </div>
-        </motion.div>
-
-        {/* ── Wallet Card ───────────────────────────────────────────── */}
-        <div className="relative bg-gradient-to-br from-cobalt-700 to-cobalt-500 rounded-3xl overflow-hidden mb-4 shadow-lg shadow-cobalt-600/20">
-          <div className="absolute top-0 right-0 w-48 h-48 bg-white/5 rounded-full -translate-y-1/4 translate-x-1/4 pointer-events-none" />
-          <div className="absolute bottom-0 left-0 w-32 h-32 bg-white/5 rounded-full translate-y-1/4 -translate-x-1/4 pointer-events-none" />
-          <div className="relative px-6 py-5 flex items-center justify-between">
-            <div>
-              <p className="text-white/50 text-[10px] font-semibold uppercase tracking-widest mb-1">
-                Ambassador Wallet
-              </p>
-              <p className="text-white font-display text-4xl tracking-tight">
-                {fmt(user.balance || 0)}
-              </p>
-              <p className="text-white/40 text-xs mt-1">Available balance</p>
-            </div>
-            <div className="flex flex-col items-end gap-3">
-              <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center">
-                <Wallet size={22} className="text-white" />
-              </div>
-              <button
-                onClick={() => setDeposit(true)}
-                className="flex items-center gap-1.5 bg-white text-cobalt-700 font-bold text-sm px-4 py-2.5 rounded-xl hover:bg-cobalt-50 transition-all shadow-md"
+          <motion.div variants={staggerItem}>
+            <p className="section-label mb-2">Welcome back</p>
+            <h1 className="font-display text-3xl text-ink mb-1">Sign in</h1>
+            <p className="text-ink/50 text-sm mb-8">
+              New here?{" "}
+              <Link
+                to="/register"
+                state={location.state}
+                className="text-cobalt-600 hover:underline font-medium"
               >
-                <Plus size={14} /> Deposit Funds
-              </button>
-            </div>
-          </div>
-        </div>
+                Create a free account
+              </Link>
+            </p>
+          </motion.div>
 
-        {/* ── Stats ─────────────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 gap-4 mb-4">
-          <div className="bg-white rounded-2xl border border-black/6 p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-9 h-9 bg-cobalt-50 rounded-xl flex items-center justify-center">
-                <Shield size={16} className="text-cobalt-600" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-ink/40">
-                Account Type
-              </p>
-            </div>
-            <p className="font-bold text-ink text-sm">
-              {isArtist ? "🎨 Artist" : "🛍️ Collector"}
-            </p>
-            <p className="text-xs text-ink/40 mt-0.5">
-              Member since {user.joined || "2026"}
-            </p>
-          </div>
-          <div className="bg-white rounded-2xl border border-black/6 p-5 shadow-sm">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-9 h-9 bg-blue-50 rounded-xl flex items-center justify-center">
-                <TrendingUp size={16} className="text-blue-600" />
-              </div>
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-ink/40">
-                Total Bids
-              </p>
-            </div>
-            <p className="font-bold text-ink text-sm">8 active bids</p>
-            <Link
-              to="/bids"
-              className="text-xs text-cobalt-600 hover:underline mt-0.5 block"
-            >
-              View all →
-            </Link>
-          </div>
-        </div>
+          <motion.div variants={staggerItem} className="mb-5">
+            <GoogleButton label="Continue with Google" />
+          </motion.div>
 
-        {/* ── Sign out ──────────────────────────────────────────────── */}
-        <div className="bg-white rounded-2xl border border-black/6 p-5 shadow-sm flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-ink/40 mb-0.5">
-              Session
-            </p>
-            <p className="text-sm text-ink/60">
-              Signed in as{" "}
-              <span className="font-semibold text-ink">{user.email}</span>
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              logout();
-              navigate("/");
-            }}
-            className="text-sm text-red-500 hover:text-red-600 font-semibold border border-red-100 hover:border-red-200 px-4 py-2 rounded-full transition-all"
+          <motion.div variants={staggerItem} className="mb-5">
+            <Divider />
+          </motion.div>
+
+          <motion.form
+            variants={staggerItem}
+            onSubmit={handleSubmit}
+            className="space-y-4"
           >
-            Sign out
-          </button>
-        </div>
-      </div>
+            <div>
+              <label className="text-[10px] text-ink/40 font-semibold uppercase tracking-widest block mb-1.5">
+                Email
+              </label>
+              <input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="you@example.com"
+                className="w-full border border-ink/10 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all bg-white"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] text-ink/40 font-semibold uppercase tracking-widest block mb-1.5">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPw ? "text" : "password"}
+                  required
+                  value={form.password}
+                  onChange={(e) =>
+                    setForm({ ...form, password: e.target.value })
+                  }
+                  placeholder="••••••••"
+                  className="w-full border border-ink/10 rounded-xl px-4 py-3.5 pr-12 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink/30 hover:text-ink/60"
+                >
+                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              <div className="flex justify-end mt-1.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const email = form.email;
+                    if (!email) {
+                      setError(
+                        "Enter your email first, then click Forgot password.",
+                      );
+                      return;
+                    }
+                    await supabase.auth.resetPasswordForEmail(email, {
+                      redirectTo: `${window.location.origin}/reset-password`,
+                    });
+                    setError("");
+                    alert(`Password reset link sent to ${email}`);
+                  }}
+                  className="text-xs text-cobalt-600 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            </div>
 
-      <AnimatePresence>
-        {depositOpen && <DepositModal onClose={() => setDeposit(false)} />}
-      </AnimatePresence>
+            {error && (
+              <p className="text-xs text-red-500 bg-red-50 border border-red-100 rounded-xl px-4 py-3">
+                {error}
+              </p>
+            )}
+
+            <motion.button
+              type="submit"
+              disabled={loading}
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              className="btn-primary w-full justify-center py-4 rounded-xl font-bold text-sm disabled:opacity-60"
+            >
+              {loading ? (
+                <span className="flex items-center gap-2 justify-center">
+                  <svg
+                    className="animate-spin w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                  >
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeOpacity="0.3"
+                    />
+                    <path
+                      d="M12 2a10 10 0 0 1 10 10"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                    />
+                  </svg>{" "}
+                  Signing in…
+                </span>
+              ) : (
+                <>
+                  <ArrowRight size={15} /> Sign In
+                </>
+              )}
+            </motion.button>
+          </motion.form>
+
+          {/* Hidden demo dot */}
+          <DemoPanel onFill={(email, pw) => setForm({ email, password: pw })} />
+        </motion.div>
+      </AuthLayout>
+    </motion.div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// REGISTER PAGE
+// ═══════════════════════════════════════════════════════════════
+export function RegisterPage() {
+  const [showPw, setShowPw] = useState(false);
+  const [role, setRole] = useState("buyer");
+  const [form, setForm] = useState({
+    firstName: "",
+    lastName: "",
+    email: "",
+    password: "",
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const { register } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.state?.from?.pathname || "/";
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (form.password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    const result = await register({
+      name: `${form.firstName} ${form.lastName}`.trim(),
+      email: form.email,
+      password: form.password,
+      role,
+    });
+    if (result.success) {
+      navigate(from, { replace: true });
+    } else {
+      setError(result.message || "Something went wrong. Please try again.");
+      setLoading(false);
+    }
+  };
+
+  return (
+    <motion.div {...pageTransition}>
+      <AuthLayout>
+        <motion.div
+          variants={staggerContainer}
+          initial="initial"
+          animate="animate"
+          className="max-w-sm w-full"
+        >
+          <motion.div variants={staggerItem}>
+            <p className="section-label mb-2">Get started</p>
+            <h1 className="font-display text-3xl text-ink mb-1">
+              Create account
+            </h1>
+            <p className="text-ink/50 text-sm mb-6">
+              Already have one?{" "}
+              <Link
+                to="/login"
+                state={location.state}
+                className="text-cobalt-600 hover:underline font-medium"
+              >
+                Sign in
+              </Link>
+            </p>
+          </motion.div>
+
+          <motion.div variants={staggerItem} className="mb-5">
+            <GoogleButton label="Sign up with Google" />
+          </motion.div>
+
+          <motion.div variants={staggerItem} className="mb-5">
+            <Divider />
+          </motion.div>
+
+          {/* Role picker */}
+          <motion.div variants={staggerItem} className="mb-5">
+            <p className="text-[10px] text-ink/40 font-semibold uppercase tracking-widest mb-2">
+              I am a
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { value: "buyer", label: "🛍️ Collector" },
+                { value: "artist", label: "🎨 Artist" },
+              ].map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setRole(opt.value)}
+                  className={`py-3 px-4 rounded-xl border text-sm font-semibold transition-all ${
+                    role === opt.value
+                      ? "border-cobalt-600 bg-cobalt-50 text-cobalt-700"
+                      : "border-ink/10 text-ink/60 hover:border-ink/20"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </motion.div>
+
+          <motion.form
+            variants={staggerItem}
+            onSubmit={handleSubmit}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[10px] text-ink/40 font-semibold uppercase tracking-widest block mb-1.5">
+                  First Name
+                </label>
+                <input
+                  required
+                  value={form.firstName}
+                  onChange={(e) =>
+                    setForm({ ...form, firstName: e.target.value })
+                  }
+                  placeholder="Amara"
+                  className="w-full border border-ink/10 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-ink/40 font-semibold uppercase tracking-widest block mb-1.5">
+                  Last Name
+                </label>
+                <input
+                  required
+                  value={form.lastName}
+                  onChange={(e) =>
+                    setForm({ ...form, lastName: e.target.value })
+                  }
+                  placeholder="Diallo"
+                  className="w-full border border-ink/10 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all bg-white"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] text-ink/40 font-semibold uppercase tracking-widest block mb-1.5">
+                Email
+              </label>
+              <input
+                type="email"
+                required
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="you@example.com"
+                className="w-full border border-ink/10 rounded-xl px-4 py-3.5 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all bg-white"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] text-ink/40 font-semibold uppercase tracking-widest block mb-1.5">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPw ? "text" : "password"}
+                  required
+                  value={form.password}
+                  onChange={(e) =>
+                    setForm({ ...form, password: e.target.value })
+                  }
+                  placeholder="Min. 6 characters"
+                  className="w-full border border-ink/10 rounded-xl px-4 py-3.5 pr-12 text-sm focus:outline-none focus:border-cobalt-500 focus:ring-2 focus:ring-cobalt-100 transition-all bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink/30 hover:text-ink/60"
+                >
+                  {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <p className="text-xs text-red-500 bg-red-50 border border-red-100 rounded-xl px-4 py-3">
+                {error}
+              </p>
+            )}
+
+            <p className="text-xs text-ink/35">
+              By creating an account you agree to our{" "}
+              <a href="#" className="underline">
+                Terms
+              </a>{" "}
+              and{" "}
+              <a href="#" className="underline">
+                Privacy Policy
+              </a>
+              .
+            </p>
+
+            <motion.button
+              type="submit"
+              disabled={loading}
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              className="btn-primary w-full justify-center py-4 rounded-xl font-bold text-sm disabled:opacity-60"
+            >
+              {loading ? (
+                <span className="flex items-center gap-2 justify-center">
+                  <svg
+                    className="animate-spin w-4 h-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                  >
+                    <circle
+                      cx="12"
+                      cy="12"
+                      r="10"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeOpacity="0.3"
+                    />
+                    <path
+                      d="M12 2a10 10 0 0 1 10 10"
+                      stroke="currentColor"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                    />
+                  </svg>{" "}
+                  Creating account…
+                </span>
+              ) : (
+                <>
+                  <ArrowRight size={15} /> Create Account
+                </>
+              )}
+            </motion.button>
+          </motion.form>
+        </motion.div>
+      </AuthLayout>
     </motion.div>
   );
 }
